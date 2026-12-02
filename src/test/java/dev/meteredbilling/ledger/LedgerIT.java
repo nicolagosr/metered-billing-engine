@@ -46,7 +46,7 @@ class LedgerIT extends IntegrationTest {
         @Test
         @DisplayName("issue, partial payment and void move receivable, revenue and cash as expected")
         void lifecycle() {
-            UUID invoice = UUID.randomUUID();
+            UUID invoice = aDraftInvoiceRow(account);
             tx.executeWithoutResult(s -> ledger.postInvoiceIssued(account.id(), invoice, eur("120.00")));
             assertThat(ledger.balance(account.id()))
                     .isEqualTo(new AccountBalance(account.id(), eur("120.00"), eur("120.00"), eur("0")));
@@ -55,7 +55,7 @@ class LedgerIT extends IntegrationTest {
             assertThat(ledger.balance(account.id()))
                     .isEqualTo(new AccountBalance(account.id(), eur("99.50"), eur("120.00"), eur("20.50")));
 
-            UUID other = UUID.randomUUID();
+            UUID other = aDraftInvoiceRow(account);
             tx.executeWithoutResult(s -> ledger.postInvoiceIssued(account.id(), other, eur("10.00")));
             tx.executeWithoutResult(s -> ledger.postInvoiceVoided(account.id(), other, eur("10.00")));
             AccountBalance balance = ledger.balance(account.id());
@@ -72,14 +72,14 @@ class LedgerIT extends IntegrationTest {
         @Test
         @DisplayName("posting outside a transaction is refused: entries only exist as part of a business change")
         void requiresTransaction() {
-            assertThatThrownBy(() -> ledger.postInvoiceIssued(account.id(), UUID.randomUUID(), eur("1.00")))
+            assertThatThrownBy(() -> ledger.postInvoiceIssued(account.id(), aDraftInvoiceRow(account), eur("1.00")))
                     .isInstanceOf(IllegalTransactionStateException.class);
         }
 
         @Test
         @DisplayName("an invoice cannot be posted as issued twice")
         void noDoublePosting() {
-            UUID invoice = UUID.randomUUID();
+            UUID invoice = aDraftInvoiceRow(account);
             tx.executeWithoutResult(s -> ledger.postInvoiceIssued(account.id(), invoice, eur("5.00")));
 
             assertThatThrownBy(() -> tx.executeWithoutResult(s -> ledger.postInvoiceIssued(account.id(), invoice, eur("5.00"))))
@@ -96,7 +96,7 @@ class LedgerIT extends IntegrationTest {
             return jdbc.queryForObject("""
                     INSERT INTO journal_entries (account_id, kind, invoice_id, currency, description)
                     VALUES (?, 'INVOICE_ISSUED', ?, 'EUR', 'hand-written') RETURNING id
-                    """, UUID.class, account.id(), UUID.randomUUID());
+                    """, UUID.class, account.id(), aDraftInvoiceRow(account));
         }
 
         private void line(UUID entry, String account, String side, String amount) {
@@ -145,7 +145,7 @@ class LedgerIT extends IntegrationTest {
         @Test
         @DisplayName("a line added later to a committed entry is checked too")
         void lateLine() {
-            UUID invoice = UUID.randomUUID();
+            UUID invoice = aDraftInvoiceRow(account);
             JournalEntry posted = tx.execute(s -> ledger.postInvoiceIssued(account.id(), invoice, eur("5.00")));
 
             assertThatThrownBy(() -> tx.executeWithoutResult(s -> line(posted.id(), "CASH", "DEBIT", "1.00")))
@@ -155,7 +155,7 @@ class LedgerIT extends IntegrationTest {
         @Test
         @DisplayName("entries and lines are append-only")
         void appendOnly() {
-            JournalEntry posted = tx.execute(s -> ledger.postInvoiceIssued(account.id(), UUID.randomUUID(), eur("5.00")));
+            JournalEntry posted = tx.execute(s -> ledger.postInvoiceIssued(account.id(), aDraftInvoiceRow(account), eur("5.00")));
 
             assertThatThrownBy(() -> jdbc.update("UPDATE journal_lines SET amount = 6 WHERE entry_id = ?", posted.id()))
                     .satisfies(e -> assertThat(Constraints.violated(e)).contains("ledger_append_only"));

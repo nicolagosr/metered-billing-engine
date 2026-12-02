@@ -33,6 +33,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -115,6 +116,20 @@ public abstract class IntegrationTest {
 
     protected IngestionResult read(Meter meter, String deviceId, String isoInstant, String value) {
         return readings.ingest(meter.id(), new ReadingSubmission(deviceId, at(isoInstant), dec(value)));
+    }
+
+    private static final AtomicInteger INVOICE_ROWS = new AtomicInteger();
+
+    /**
+     * A bare DRAFT invoice row with no lines (total 0), for tests of the ledger and outbox that
+     * need an invoice to point at but not a priced one. Each gets its own one-day period.
+     */
+    protected UUID aDraftInvoiceRow(Account account) {
+        LocalDate day = LocalDate.parse("2000-01-01").plusDays(INVOICE_ROWS.incrementAndGet());
+        return jdbc.queryForObject("""
+                INSERT INTO invoices (account_id, period_start, period_end, currency, total)
+                VALUES (?, ?, ?, ?, 0) RETURNING id
+                """, UUID.class, account.id(), day, day.plusDays(1), account.currency().getCurrencyCode());
     }
 
     /**
