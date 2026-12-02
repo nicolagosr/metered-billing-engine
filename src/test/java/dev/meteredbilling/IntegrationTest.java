@@ -1,5 +1,13 @@
 package dev.meteredbilling;
 
+import dev.meteredbilling.accounts.Account;
+import dev.meteredbilling.accounts.AccountService;
+import dev.meteredbilling.accounts.Meter;
+import dev.meteredbilling.accounts.NewAccount;
+import dev.meteredbilling.accounts.NewMeter;
+import dev.meteredbilling.readings.IngestionResult;
+import dev.meteredbilling.readings.ReadingIngestion;
+import dev.meteredbilling.readings.ReadingSubmission;
 import dev.meteredbilling.tariffs.DailyWindow;
 import dev.meteredbilling.tariffs.EnergyPricing;
 import dev.meteredbilling.tariffs.NewTariff;
@@ -12,6 +20,8 @@ import dev.meteredbilling.tariffs.TimeOfUsePricing.TouBand;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Currency;
@@ -47,6 +57,10 @@ public abstract class IntegrationTest {
     protected JdbcTemplate jdbc;
     @Autowired
     protected TariffService tariffs;
+    @Autowired
+    protected AccountService accounts;
+    @Autowired
+    protected ReadingIngestion readings;
 
     @BeforeEach
     void cleanDatabase() {
@@ -79,6 +93,28 @@ public abstract class IntegrationTest {
     protected Tariff aTariff(LocalDate effectiveFrom, String standingPerDay, EnergyPricing energy) {
         return tariffs.create(new NewTariff("T-" + UUID.randomUUID(), "test tariff", EUR, BERLIN,
                 new NewTariffVersion(effectiveFrom, dec(standingPerDay), energy)));
+    }
+
+    protected Account anAccount(Tariff tariff) {
+        return accounts.open(new NewAccount("Account " + UUID.randomUUID(), tariff.id()));
+    }
+
+    protected Meter aMeter(Account account) {
+        return accounts.addMeter(account.id(), new NewMeter("M-" + UUID.randomUUID()));
+    }
+
+    /** A meter on a flat 0.30 EUR/kWh tariff effective from 2026-01-01. */
+    protected Meter aMeter() {
+        Tariff tariff = aTariff(LocalDate.parse("2026-01-01"), "0", twoTiers("100", "0.30", "0.30"));
+        return aMeter(anAccount(tariff));
+    }
+
+    protected static OffsetDateTime at(String isoInstant) {
+        return OffsetDateTime.parse(isoInstant).withOffsetSameInstant(ZoneOffset.UTC);
+    }
+
+    protected IngestionResult read(Meter meter, String deviceId, String isoInstant, String value) {
+        return readings.ingest(meter.id(), new ReadingSubmission(deviceId, at(isoInstant), dec(value)));
     }
 
     /**
