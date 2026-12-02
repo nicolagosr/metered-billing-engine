@@ -5,9 +5,9 @@
     <modelVersion>4.0.0</modelVersion>
 
     <!--
-      Spring Boot 4.2: the 3.x line left open-source support in June 2026 (3.5.16 was its
-      last OSS release), so a project started now begins on the supported generation.
-      springdoc 3.2.x is built against this exact Boot version.
+      Spring Boot 4.2: 4.x has been GA since November 2025, and the newest 3.x release
+      (3.5.16, June 2026) sits at the end of the 3.5 line's open-source support, so a project
+      started now begins on the supported generation. springdoc 3.2.1 is built against 4.2.0.
     -->
     <parent>
         <groupId>org.springframework.boot</groupId>

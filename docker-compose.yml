@@ -1,0 +1,46 @@
+# One command: `docker compose up --build`
+#   - db  : PostgreSQL 17
+#   - app : Spring Boot API on :8080, schema migrated by Flyway on startup
+name: metered-billing-engine
+
+services:
+  db:
+    image: postgres:17-alpine
+    # Local development credentials only (billing/billing). Never reuse them in any shared
+    # or deployed environment; inject real ones through the DB_* variables.
+    environment:
+      POSTGRES_DB: billing
+      POSTGRES_USER: billing
+      POSTGRES_PASSWORD: billing
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP on purpose: during first-boot init the image runs a temporary server on the
+      # Unix socket only, and a socket check would report healthy too early.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U billing -d billing"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    restart: on-failure
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/billing
+      DB_USER: billing
+      DB_PASSWORD: billing
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  db-data:
