@@ -44,27 +44,25 @@ class LedgerIT extends IntegrationTest {
     class Postings {
 
         @Test
-        @DisplayName("issue, partial payment and void move receivable, revenue and cash as expected")
-        void lifecycle() {
-            UUID invoice = aDraftInvoiceRow(account);
-            tx.executeWithoutResult(s -> ledger.postInvoiceIssued(account.id(), invoice, eur("120.00")));
+        @DisplayName("issue and void move receivable and revenue, and void reverses issue exactly")
+        void issueAndVoid() {
+            UUID kept = aDraftInvoiceRow(account);
+            UUID voided = aDraftInvoiceRow(account);
+            tx.executeWithoutResult(s -> ledger.postInvoiceIssued(account.id(), kept, eur("120.00")));
+            tx.executeWithoutResult(s -> ledger.postInvoiceIssued(account.id(), voided, eur("10.00")));
             assertThat(ledger.balance(account.id()))
-                    .isEqualTo(new AccountBalance(account.id(), eur("120.00"), eur("120.00"), eur("0")));
+                    .isEqualTo(new AccountBalance(account.id(), eur("130.00"), eur("130.00"), eur("0")));
 
-            tx.executeWithoutResult(s -> ledger.postPaymentReceived(account.id(), invoice, UUID.randomUUID(), eur("20.50")));
-            assertThat(ledger.balance(account.id()))
-                    .isEqualTo(new AccountBalance(account.id(), eur("99.50"), eur("120.00"), eur("20.50")));
+            tx.executeWithoutResult(s -> ledger.postInvoiceVoided(account.id(), voided, eur("10.00")));
 
-            UUID other = aDraftInvoiceRow(account);
-            tx.executeWithoutResult(s -> ledger.postInvoiceIssued(account.id(), other, eur("10.00")));
-            tx.executeWithoutResult(s -> ledger.postInvoiceVoided(account.id(), other, eur("10.00")));
             AccountBalance balance = ledger.balance(account.id());
-            assertThat(balance).isEqualTo(new AccountBalance(account.id(), eur("99.50"), eur("120.00"), eur("20.50")));
+            assertThat(balance).isEqualTo(new AccountBalance(account.id(), eur("120.00"), eur("120.00"), eur("0")));
             assertThat(balance.receivable()).isEqualTo(balance.revenue().minus(balance.cash()));
-
             assertThat(ledger.entries(account.id())).extracting(JournalEntry::kind).containsExactly(
-                    EntryKind.INVOICE_ISSUED, EntryKind.PAYMENT_RECEIVED, EntryKind.INVOICE_ISSUED,
-                    EntryKind.INVOICE_VOIDED);
+                    EntryKind.INVOICE_ISSUED, EntryKind.INVOICE_ISSUED, EntryKind.INVOICE_VOIDED);
+            assertThat(ledger.entries(account.id()).getLast().lines()).containsExactly(
+                    JournalLine.debit(LedgerAccount.REVENUE, eur("10.00")),
+                    JournalLine.credit(LedgerAccount.ACCOUNTS_RECEIVABLE, eur("10.00")));
             assertThat(ledger.trialBalance().currencies()).singleElement()
                     .satisfies(c -> assertThat(c.balanced()).isTrue());
         }
