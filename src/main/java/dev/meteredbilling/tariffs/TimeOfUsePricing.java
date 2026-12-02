@@ -3,9 +3,11 @@ package dev.meteredbilling.tariffs;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.zone.ZoneOffsetTransition;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -81,11 +83,10 @@ public record TimeOfUsePricing(List<TouBand> bands) implements EnergyPricing {
     /**
      * Cuts {@code [from, to)} into the intervals of real time each band covers, in order.
      *
-     * <p>Each local boundary is mapped to an instant with {@link ZonedDateTime#of}: a time that
-     * falls in a spring-forward gap moves forward by the length of the gap, and a time in an
-     * autumn overlap takes the earlier offset. Because every window boundary is mapped the same
-     * way, consecutive windows still meet exactly, and the intervals partition {@code [from, to)}
-     * with no gap and no overlap whatever the zone's transitions.
+     * <p>Every local boundary goes through {@link #instantOf}, a mapping from wall-clock time to
+     * instants that never goes backwards. Consecutive windows therefore still meet exactly, and
+     * the intervals partition {@code [from, to)} with no gap and no overlap whatever the zone's
+     * transitions ({@code TimeOfUseProperties} checks this across six zones).
      */
     public List<BandInterval> split(Instant from, Instant to, ZoneId zone) {
         if (!from.isBefore(to)) {
@@ -98,9 +99,9 @@ public record TimeOfUsePricing(List<TouBand> bands) implements EnergyPricing {
         for (; !day.isAfter(lastDay); day = day.plusDays(1)) {
             for (TouBand band : bands) {
                 for (DailyWindow window : band.windows()) {
-                    Instant start = ZonedDateTime.of(day, window.from(), zone).toInstant();
+                    Instant start = instantOf(day.atTime(window.from()), zone);
                     LocalDate endDay = window.wrapsMidnight() ? day.plusDays(1) : day;
-                    Instant end = ZonedDateTime.of(endDay, window.to(), zone).toInstant();
+                    Instant end = instantOf(endDay.atTime(window.to()), zone);
                     Instant clippedStart = start.isAfter(from) ? start : from;
                     Instant clippedEnd = end.isBefore(to) ? end : to;
                     if (clippedStart.isBefore(clippedEnd)) {
@@ -111,5 +112,27 @@ public record TimeOfUsePricing(List<TouBand> bands) implements EnergyPricing {
         }
         intervals.sort(Comparator.comparing(BandInterval::from));
         return intervals;
+    }
+
+    /**
+     * The instant a local wall-clock time denotes, chosen so that later local times never map
+     * to earlier instants.
+     *
+     * <ul>
+     *   <li>A time inside a spring-forward gap (02:30 on the night Berlin skips 02:00–03:00)
+     *       never happens; it maps to the transition itself, so a window lying inside the gap is
+     *       empty that night. {@link ZonedDateTime#of} would instead shift it forward by the
+     *       length of the gap, to 03:30, after 03:00: a window ending at 02:30 would then overlap
+     *       the next one starting at 03:00. The property test found exactly that.</li>
+     *   <li>A time inside an autumn overlap happens twice; it takes the earlier offset, so the
+     *       repeated hour belongs to the window that contains the end of the overlap.</li>
+     * </ul>
+     */
+    static Instant instantOf(LocalDateTime local, ZoneId zone) {
+        ZoneOffsetTransition transition = zone.getRules().getTransition(local);
+        if (transition != null && transition.isGap()) {
+            return transition.getInstant();
+        }
+        return ZonedDateTime.of(local, zone).toInstant();
     }
 }

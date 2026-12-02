@@ -29,18 +29,24 @@ class TimeOfUseProperties {
                 "Australia/Sydney", "Asia/Kolkata", "UTC").map(ZoneId::of);
     }
 
-    /** A random partition of the day into 2–6 windows, dealt round-robin to 2–3 bands. */
+    /**
+     * A random partition of the day into 2–6 windows, dealt round-robin to 2–3 bands. Half the
+     * window boundaries fall between 01:30 and 03:30, around the hour that clock changes skip or
+     * repeat, where two close boundaries can trip a careless mapping.
+     */
     @Provide
     Arbitrary<TimeOfUsePricing> schedules() {
-        Arbitrary<Set<Integer>> cuts = Arbitraries.integers().between(0, 1439).set().ofMinSize(2).ofMaxSize(6);
+        Arbitrary<Integer> cutMinute = Arbitraries.oneOf(
+                Arbitraries.integers().between(0, 1439), Arbitraries.integers().between(90, 210));
+        Arbitrary<Set<Integer>> cuts = cutMinute.set().ofMinSize(2).ofMaxSize(6);
         Arbitrary<Integer> bandCount = Arbitraries.integers().between(2, 3);
         return Combinators.combine(cuts, bandCount).as((cutSet, bands) -> {
-            List<Integer> sorted = new ArrayList<>(new TreeSet<>(cutSet));
+            TreeSet<Integer> cutMinutes = new TreeSet<>(cutSet);
             int n = Math.max(bands, 2);
-            while (sorted.size() < n) {
-                sorted.add((sorted.getLast() + 1) % 1440);
-                sorted = new ArrayList<>(new TreeSet<>(sorted));
+            for (int minute = 0; cutMinutes.size() < n; minute++) {
+                cutMinutes.add(minute);
             }
+            List<Integer> sorted = new ArrayList<>(cutMinutes);
             List<List<DailyWindow>> windows = new ArrayList<>();
             for (int b = 0; b < n; b++) {
                 windows.add(new ArrayList<>());
@@ -62,13 +68,26 @@ class TimeOfUseProperties {
         return LocalTime.ofSecondOfDay(minuteOfDay * 60L);
     }
 
+    /** Days on which one of the zones above changes its clocks in 2026. */
+    private static final List<Instant> TRANSITIONS = List.of(
+            "2026-03-08", "2026-03-29", "2026-04-05", "2026-10-04", "2026-10-25", "2026-11-01").stream()
+            .map(d -> Instant.parse(d + "T00:00:00Z")).toList();
+
+    /**
+     * Half anywhere in 2026–2027 at minute resolution, half within two days of a transition,
+     * where the bugs are.
+     */
     @Provide
     Arbitrary<Instant> instants() {
-        // 2026–2027, at minute resolution, so both DST transitions of each zone are reachable.
-        return Arbitraries.longs().between(29_446_560L, 30_498_000L).map(m -> Instant.ofEpochSecond(m * 60));
+        Arbitrary<Instant> anywhere = Arbitraries.longs().between(29_446_560L, 30_498_000L)
+                .map(m -> Instant.ofEpochSecond(m * 60));
+        Arbitrary<Instant> nearTransition = Combinators.combine(
+                        Arbitraries.of(TRANSITIONS), Arbitraries.longs().between(-2 * 1440, 2 * 1440))
+                .as((day, minutes) -> day.plusSeconds(minutes * 60));
+        return Arbitraries.oneOf(anywhere, nearTransition);
     }
 
-    @Property(tries = 500)
+    @Property(tries = 1000)
     void intervalsPartitionTheRangeExactly(
             @ForAll("schedules") TimeOfUsePricing schedule,
             @ForAll("zones") ZoneId zone,

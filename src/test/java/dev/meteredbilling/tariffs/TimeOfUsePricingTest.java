@@ -151,10 +151,28 @@ class TimeOfUsePricingTest {
 
             assertThat(intervals).hasSize(2);
             assertThat(intervals.get(0).to()).isEqualTo(intervals.get(1).from());
-            // 02:30 does not exist that night; it resolves to 03:30 CEST = 01:30 UTC.
-            assertThat(intervals.get(0).to()).isEqualTo(Instant.parse("2026-03-29T01:30:00Z"));
+            // 02:30 does not exist that night; it resolves to the jump itself, 02:00 CET = 01:00 UTC.
+            assertThat(intervals.get(0).to()).isEqualTo(Instant.parse("2026-03-29T01:00:00Z"));
             assertThat(hoursPerBand(intervals).values().stream().reduce(Duration.ZERO, Duration::plus))
                     .isEqualTo(Duration.ofHours(23));
+        }
+
+        @Test
+        @DisplayName("regression: a window boundary inside the gap does not overlap a later boundary")
+        void gapBoundariesStayOrdered() {
+            // Found by TimeOfUseProperties on 8 Mar 2026 in New York: with ZonedDateTime.of,
+            // 02:01 (in the gap) became 03:01 EDT, after the 03:00 boundary of the next window.
+            ZoneId newYork = ZoneId.of("America/New_York");
+            TimeOfUsePricing schedule = new TimeOfUsePricing(List.of(
+                    band("A", w("00:00", "02:01")),
+                    band("B", w("02:01", "03:00")),
+                    band("A2", w("03:00", "00:00"))));
+            Instant from = ZonedDateTime.of(LocalDate.parse("2026-03-08"), LocalTime.MIDNIGHT, newYork).toInstant();
+
+            List<BandInterval> intervals = schedule.split(from, from.plus(Duration.ofHours(23)), newYork);
+
+            assertThat(intervals).extracting(BandInterval::band).containsExactly("A", "A2");
+            assertThat(intervals.get(0).to()).isEqualTo(intervals.get(1).from()).isEqualTo(Instant.parse("2026-03-08T07:00:00Z"));
         }
 
         @Test
