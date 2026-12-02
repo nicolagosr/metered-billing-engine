@@ -21,3 +21,13 @@ management:
     web:
       exposure:
         include: health,info
+
+billing:
+  outbox:
+    relay:
+      # Set to false on instances that should not publish (the tests drive the relay by hand).
+      enabled: ${BILLING_OUTBOX_RELAY_ENABLED:true}
+      poll-interval: 1s
+      batch-size: 100
+      backoff-base: 1s
+      backoff-max: 5m
