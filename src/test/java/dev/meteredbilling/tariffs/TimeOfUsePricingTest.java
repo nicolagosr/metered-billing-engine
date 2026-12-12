@@ -176,6 +176,55 @@ class TimeOfUsePricingTest {
         }
 
         @Test
+        @DisplayName("Santiago, 6 Sep 2026: local midnight does not exist, the day starts at 01:00 and has 23 h")
+        void midnightInsideTheGap() {
+            // Chile springs forward at 24:00: 00:00–01:00 on 6 September never happens, so the
+            // local day, and the 22:00–07:00 window with it, starts at the jump (04:00 UTC).
+            ZoneId santiago = ZoneId.of("America/Santiago");
+            Instant from = Instant.parse("2026-09-06T04:00:00Z");
+            Instant to = Instant.parse("2026-09-07T03:00:00Z");
+
+            List<BandInterval> intervals = DAY_NIGHT.split(from, to, santiago);
+
+            assertThat(hoursPerBand(intervals))
+                    .containsEntry("PEAK", Duration.ofHours(15))
+                    .containsEntry("OFF_PEAK", Duration.ofHours(8));
+            // 00:00–07:00 is six real hours: 01:00–07:00.
+            assertThat(intervals.getFirst().from()).isEqualTo(from);
+            assertThat(Duration.between(intervals.getFirst().from(), intervals.getFirst().to()))
+                    .isEqualTo(Duration.ofHours(6));
+        }
+
+        @Test
+        @DisplayName("Santiago, 6 Sep 2026: a window that lies inside the skipped hour is empty that day")
+        void windowInsideTheMidnightGap() {
+            ZoneId santiago = ZoneId.of("America/Santiago");
+            TimeOfUsePricing schedule = new TimeOfUsePricing(List.of(
+                    band("EARLY", w("00:00", "00:30")),
+                    band("REST", w("00:30", "00:00"))));
+            Instant from = Instant.parse("2026-09-06T04:00:00Z");
+            Instant to = Instant.parse("2026-09-07T03:00:00Z");
+
+            List<BandInterval> intervals = schedule.split(from, to, santiago);
+
+            assertThat(intervals).extracting(BandInterval::band).containsExactly("REST");
+            assertThat(intervals.getFirst().from()).isEqualTo(from);
+            assertThat(intervals.getFirst().to()).isEqualTo(to);
+        }
+
+        @Test
+        @DisplayName("Santiago, 4 Apr 2026: 23:00–24:00 happens twice, the day has 25 h")
+        void santiagoFallBack() {
+            ZoneId santiago = ZoneId.of("America/Santiago");
+            Instant from = Instant.parse("2026-04-04T03:00:00Z");
+            Instant to = Instant.parse("2026-04-05T04:00:00Z");
+
+            Map<String, Duration> hours = hoursPerBand(DAY_NIGHT.split(from, to, santiago));
+
+            assertThat(hours).containsEntry("PEAK", Duration.ofHours(15)).containsEntry("OFF_PEAK", Duration.ofHours(10));
+        }
+
+        @Test
         @DisplayName("the same tariff in UTC has no transition: 24 h every day")
         void utcHasNoTransition() {
             Instant from = Instant.parse("2026-03-29T00:00:00Z");

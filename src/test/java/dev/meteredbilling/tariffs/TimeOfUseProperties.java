@@ -22,22 +22,27 @@ import net.jqwik.api.Provide;
 
 class TimeOfUseProperties {
 
-    /** Zones with 1 h transitions, a 30 min one (Lord Howe), southern-hemisphere DST, and none. */
+    /**
+     * Zones with 1 h transitions, a 30 min one (Lord Howe), southern-hemisphere DST, one whose
+     * spring-forward gap swallows local midnight (Santiago skips 00:00–01:00), and none.
+     */
     @Provide
     Arbitrary<ZoneId> zones() {
         return Arbitraries.of("Europe/Berlin", "America/New_York", "Australia/Lord_Howe",
-                "Australia/Sydney", "Asia/Kolkata", "UTC").map(ZoneId::of);
+                "Australia/Sydney", "America/Santiago", "Asia/Kolkata", "UTC").map(ZoneId::of);
     }
 
     /**
      * A random partition of the day into 2–6 windows, dealt round-robin to 2–3 bands. Half the
-     * window boundaries fall between 01:30 and 03:30, around the hour that clock changes skip or
-     * repeat, where two close boundaries can trip a careless mapping.
+     * window boundaries fall around the hours that clock changes skip or repeat, where two close
+     * boundaries can trip a careless mapping: 01:30–03:30 for most zones, and 23:00–01:10 for
+     * Santiago, which changes its clocks at local midnight.
      */
     @Provide
     Arbitrary<TimeOfUsePricing> schedules() {
         Arbitrary<Integer> cutMinute = Arbitraries.oneOf(
-                Arbitraries.integers().between(0, 1439), Arbitraries.integers().between(90, 210));
+                Arbitraries.integers().between(0, 1439), Arbitraries.integers().between(90, 210),
+                Arbitraries.integers().between(0, 70), Arbitraries.integers().between(1380, 1439));
         Arbitrary<Set<Integer>> cuts = cutMinute.set().ofMinSize(2).ofMaxSize(6);
         Arbitrary<Integer> bandCount = Arbitraries.integers().between(2, 3);
         return Combinators.combine(cuts, bandCount).as((cutSet, bands) -> {
@@ -70,7 +75,7 @@ class TimeOfUseProperties {
 
     /** Days on which one of the zones above changes its clocks in 2026. */
     private static final List<Instant> TRANSITIONS = List.of(
-            "2026-03-08", "2026-03-29", "2026-04-05", "2026-10-04", "2026-10-25", "2026-11-01").stream()
+            "2026-03-08", "2026-03-29", "2026-04-05", "2026-09-06", "2026-10-04", "2026-10-25", "2026-11-01").stream()
             .map(d -> Instant.parse(d + "T00:00:00Z")).toList();
 
     /**
