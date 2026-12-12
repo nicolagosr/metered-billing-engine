@@ -17,7 +17,7 @@ of those claims has a test that would fail if it stopped being true;
 
 ```
 docker compose up --build   # PostgreSQL 17 + API on :8080, schema migrated by Flyway
-./mvnw verify               # 183 tests: unit, jqwik properties, and integration tests on a real PostgreSQL
+./mvnw verify               # 186 tests: unit, jqwik properties, and integration tests on a real PostgreSQL
 ```
 
 ---
@@ -397,7 +397,7 @@ with a constraint name, which the API returns in the problem detail.
 | The valid register never decreases; anomalies are kept and excluded | classification under the meter lock; **DB**: trigger `meter_readings_monotonic` | `ReadingIngestionIT.Classification`, `…DatabaseInvariants.monotonicTrigger`, `ConsumptionIT` |
 | Readings, ledger entries and payments are append-only | **DB**: `BEFORE UPDATE OR DELETE` triggers | `ReadingIngestionIT…appendOnly`, `LedgerIT…appendOnly`, `PaymentsIT…appendOnly` |
 | Consumption is additive; billed energy equals metered energy | `R(to) − R(from)` by construction | `CumulativeRegisterProperties` (2,000 tries), `InvoiceCalculatorProperties` |
-| Time-of-use bands partition the day and every real interval, across DST | `TimeOfUsePricing` constructor; `instantOf` maps local time monotonically | `TimeOfUsePricingTest` (23 h / 25 h days), `TimeOfUseProperties` (6 zones) |
+| Time-of-use bands partition the day and every real interval, across DST | `TimeOfUsePricing` constructor; `instantOf` maps local time monotonically | `TimeOfUsePricingTest` (23 h / 25 h days), `TimeOfUseProperties` (7 zones) |
 | Tariff versions are immutable and never start inside an invoiced period | append-only check under `FOR UPDATE`; billing reads under `FOR SHARE`; **DB**: triggers | `TariffIT.versionsAreImmutableInTheDatabase`, `BillingIT.tariffHistoryIsFrozen` |
 | One live invoice per account and period, and no overlapping periods | account row lock; **DB**: `EXCLUDE USING gist (account_id WITH =, daterange(…) WITH &&) WHERE status <> 'VOID'` | `BillingIT` (16 concurrent runs → 1 invoice; 8 overlapping → 1 wins; plain SQL refused) |
 | DRAFT → ISSUED → PAID / VOID only; what was billed never changes | `InvoiceStatus`; **DB**: `invoices_guard`, `invoice_lines_guard`, `invoices_paid_iff_settled` | `InvoiceStatusTest` (all 16 pairs), `InvoiceLifecycleIT.Immutability`, `…concurrentIssue` |
@@ -423,12 +423,12 @@ row locks and `SKIP LOCKED`. Isolation comes from truncating tables, not rolled-
 transactions, because the concurrency tests need real commits from several connections and the
 deferred checks only fire at commit.
 
-The last clean run on the development machine (`./mvnw clean verify`, dependencies already
-downloaded): **183 tests, 0 failures, 32 s wall clock**.
+The last clean run (`./mvnw clean verify`): **186 tests, 0 failures**, in about half a minute with
+dependencies already downloaded.
 
 | Kind | Classes | Tests |
 |---|---|---:|
-| Unit | `MoneyTest`, `TimeOfUsePricingTest`, `TieredPricingTest`, `TariffTest`, `CumulativeRegisterTest`, `InvoiceCalculatorTest`, `InvoiceStatusTest`, `ArchitectureTest` | 83 |
+| Unit | `MoneyTest`, `TimeOfUsePricingTest`, `TieredPricingTest`, `TariffTest`, `CumulativeRegisterTest`, `InvoiceCalculatorTest`, `InvoiceStatusTest`, `ArchitectureTest` | 86 |
 | Property (jqwik) | `MoneyProperties`, `TieredPricingProperties`, `TimeOfUseProperties`, `CumulativeRegisterProperties`, `InvoiceCalculatorProperties`, `LedgerProperties` | 14 |
 | Integration | `TariffIT`, `ReadingIngestionIT`, `ConsumptionIT`, `BillingIT`, `InvoiceLifecycleIT`, `PaymentsIT`, `LedgerIT`, `LedgerStormIT`, `OutboxIT`, `ApiIT` | 86 |
 
