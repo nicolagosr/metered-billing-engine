@@ -86,7 +86,7 @@ public record TimeOfUsePricing(List<TouBand> bands) implements EnergyPricing {
      * <p>Every local boundary goes through {@link #instantOf}, a mapping from wall-clock time to
      * instants that never goes backwards. Consecutive windows therefore still meet exactly, and
      * the intervals partition {@code [from, to)} with no gap and no overlap whatever the zone's
-     * transitions ({@code TimeOfUseProperties} checks this across six zones).
+     * transitions ({@code TimeOfUseProperties} checks this across seven zones).
      */
     public List<BandInterval> split(Instant from, Instant to, ZoneId zone) {
         if (!from.isBefore(to)) {
